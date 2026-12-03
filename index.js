@@ -3,6 +3,7 @@ const express = require("express");
 const bodyParser = require("body-parser");
 
 const app = express();
+require('./formens')(app);
 app.use(bodyParser.json());
 
 const AIRTABLE_API_KEY = process.env.AIRTABLE_API_KEY;
