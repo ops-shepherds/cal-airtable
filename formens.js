@@ -6,7 +6,7 @@ const crypto = require('crypto');
 
 // Settings come from Railway's environment variables. If index.js already uses
 // different names for the Airtable token or base ID, change these two lines to match.
-const AIRTABLE_TOKEN = process.env.AIRTABLE_TOKEN;
+const AIRTABLE_TOKEN = process.env.AIRTABLE_API_KEY;
 const AIRTABLE_BASE_ID = process.env.AIRTABLE_BASE_ID;
 const FORMENS_WEBHOOK_SECRET = process.env.FORMENS_WEBHOOK_SECRET;
 const WEBHOOK_TOKEN = process.env.WEBHOOK_TOKEN;
