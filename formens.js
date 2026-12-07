@@ -4,14 +4,18 @@
 const express = require('express');
 const crypto = require('crypto');
 
-// Settings come from Railway's environment variables. If index.js already uses
-// different names for the Airtable token or base ID, change these two lines to match.
+// Settings come from Railway's environment variables.
 const AIRTABLE_TOKEN = process.env.AIRTABLE_API_KEY;
 const AIRTABLE_BASE_ID = process.env.AIRTABLE_BASE_ID;
 const FORMENS_WEBHOOK_SECRET = process.env.FORMENS_WEBHOOK_SECRET;
 const WEBHOOK_TOKEN = process.env.WEBHOOK_TOKEN;
 
-const TABLES = { events: 'Formens Events', pieces: 'Formens Pieces', orders: 'Formens Orders' };
+const TABLES = {
+  events: 'Formens Events',
+  pieces: 'Formens Pieces',
+  orders: 'Formens Orders',
+  shopify: 'Orders',
+};
 
 // ---------- Airtable helpers ----------
 async function airtable(method, table, query = '', body) {
@@ -36,6 +40,49 @@ async function createRecord(table, fields) {
 }
 async function updateRecord(table, id, fields) {
   await airtable('PATCH', table, '', { records: [{ id, fields }], typecast: true });
+}
+
+// ---------- Order details ----------
+// "jacket (GAR402), trousers (PD10 19.5)"; quantities above 1 show as "2× shirt (...)"
+function formatProducts(products) {
+  if (!Array.isArray(products) || !products.length) return '';
+  return products
+    .map((p) => {
+      const qty = Number(p.quantity) > 1 ? `${p.quantity}× ` : '';
+      const model = p.model ? ` (${p.model})` : '';
+      return `${qty}${p.product || 'item'}${model}`;
+    })
+    .join(', ');
+}
+
+// The Shopify order whose number matches the order number entered in Formens ("1234" or "#1234")
+async function findShopifyOrder(ref) {
+  const num = String(ref).replace(/^#/, '').trim();
+  if (!num) return null;
+  return findOne(TABLES.shopify, `{Order Number} = "#${quote(num)}"`);
+}
+
+// Fills client name, products, order date and the Shopify link, only where they are still blank,
+// so nothing typed by hand is overwritten and events arriving out of order don't matter.
+async function fillOrderDetails(order, d) {
+  const f = order.fields || {};
+  const fields = {};
+
+  const client = [d.client_firstname, d.client_lastname].filter(Boolean).join(' ').trim();
+  if (client && !f['Client Name']) fields['Client Name'] = client;
+  if (d.order_date && !f['Order Date']) fields['Order Date'] = d.order_date;
+  const products = formatProducts(d.products);
+  if (products && !f['Products']) fields['Products'] = products;
+  if (d.internal_order_no && !f['Internal Order No']) fields['Internal Order No'] = d.internal_order_no;
+
+  // Tries again on every order-level event until a Shopify order is found
+  const ref = d.internal_order_no || f['Internal Order No'];
+  if (ref && !(f['Shopify Order'] || []).length) {
+    const shopifyOrder = await findShopifyOrder(ref);
+    if (shopifyOrder) fields['Shopify Order'] = [shopifyOrder.id];
+  }
+
+  if (Object.keys(fields).length) await updateRecord(TABLES.orders, order.id, fields);
 }
 
 // ---------- Applying one event ----------
@@ -71,6 +118,9 @@ async function applyEvent(e) {
     }
     return order.id;
   }
+
+  // Order details and Shopify link: applied whatever the event time, blanks only
+  await fillOrderDetails(order, d);
 
   // Order-level events: created, status changed, shipped.
   // Formens Orders' Last Event Time tracks only these, so a late event can't undo a newer one.
