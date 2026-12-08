@@ -122,6 +122,8 @@ async function applyEvent(e) {
       const last = piece.fields['Last Event Time'];
       if (!last || new Date(when) > new Date(last)) await updateRecord(TABLES.pieces, piece.id, fields);
     }
+    // Shopify orders arrive in Airtable up to an hour late: keep trying to link on piece moves too
+    if (!(order.fields['Shopify Order'] || []).length && !order.fields['Ignore Mapping']) await fillOrderDetails(order, d);
     return order.id;
   }
 
