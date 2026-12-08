@@ -73,13 +73,19 @@ async function fillOrderDetails(order, d) {
   if (d.order_date && !f['Order Date']) fields['Order Date'] = d.order_date;
   const products = formatProducts(d.products);
   if (products && !f['Products']) fields['Products'] = products;
-  if (d.internal_order_no && !f['Internal Order No']) fields['Internal Order No'] = d.internal_order_no;
 
-  // Tries again on every order-level event until a Shopify order is found
-  const ref = d.internal_order_no || f['Internal Order No'];
-  if (ref && !(f['Shopify Order'] || []).length) {
-    const shopifyOrder = await findShopifyOrder(ref);
-    if (shopifyOrder) fields['Shopify Order'] = [shopifyOrder.id];
+  // Order number: a Shopify number ("2549" or "#2549") is linked to its Shopify order.
+  // Anything else ("Staff", "Free") marks the order Ignore Mapping, so no missing-Shopify alert.
+  const ref = String(d.internal_order_no || f['Internal Order No'] || '').trim();
+  if (d.internal_order_no && d.internal_order_no !== f['Internal Order No']) fields['Internal Order No'] = d.internal_order_no;
+  if (ref) {
+    const isShopifyNumber = /^#?\d+$/.test(ref);
+    if (!isShopifyNumber !== !!f['Ignore Mapping']) fields['Ignore Mapping'] = !isShopifyNumber;
+    // Tries again on every order-level event until the Shopify order is found
+    if (isShopifyNumber && !(f['Shopify Order'] || []).length) {
+      const shopifyOrder = await findShopifyOrder(ref);
+      if (shopifyOrder) fields['Shopify Order'] = [shopifyOrder.id];
+    }
   }
 
   if (Object.keys(fields).length) await updateRecord(TABLES.orders, order.id, fields);
@@ -128,7 +134,6 @@ async function applyEvent(e) {
   if (lastOrderEvent && new Date(when) <= new Date(lastOrderEvent)) return order.id;
 
   const fields = { 'Last Event Time': when };
-  if (d.internal_order_no) fields['Internal Order No'] = d.internal_order_no;
   if (d.status) fields['Formens Status'] = d.status;
 
   if (e.type === 'order.shipped') {
