@@ -141,7 +141,6 @@ async function applyEvent(e) {
   if (e.type === 'order.shipped') {
     const parcels = d.tracking || [];
     fields['Shipped At'] = d.shipped_at;
-    fields['Shipped'] = 'true'; // keeps the older formulas working during the switchover
     if (parcels.length) {
       fields['Courier'] = parcels[0].courier;
       fields['Tracking Number'] = parcels.map((p) => p.awb).filter(Boolean).join(', ');
